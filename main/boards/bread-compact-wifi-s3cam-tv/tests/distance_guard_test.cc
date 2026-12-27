@@ -25,13 +25,68 @@ static void TestSelection() {
     faces.Add(50, 10, 90, 60, .9f);
     faces.Add(100, 15, 130, 70, .95f);
     assert(faces.count == 2 && faces.width == 40 && !faces.cropped);
+    assert(faces.x == 50 && faces.y == 10 && faces.height == 50);
     faces.Add(0, 0, 90, 110, .9f);
     assert(faces.cropped && faces.width == 90);
+    assert(faces.x == 0 && faces.y == 0 && faces.height == 110);
+}
+
+static void TestNoCalibration() {
+    for (int missing : {0, 1, 11, 201, 999}) {
+        DistanceGuard guard(missing);
+        assert(guard.PresetDm() == 20 && guard.TriggerWidth() == 18);
+        assert(Tick(guard, 0, {}).state == State::NoFace);
+        assert(Tick(guard, 500, Face(17)).state == State::Normal);
+        Faces group;
+        group.Add(120, 22, 138, 48, .88f);
+        group.Add(10, 15, 24, 34, .99f);
+        for (int t = 1000; t < 4000; t += 500) {
+            assert(Tick(guard, t, group).state == State::Approaching);
+        }
+        assert(Tick(guard, 4000, group).speak);
+        for (int t = 4500; t < 6000; t += 500) {
+            assert(Tick(guard, t, Face(17)).state == State::TooClose);
+        }
+        assert(Tick(guard, 6000, Face(17)).state == State::Normal);
+    }
+}
+
+static void TestPresets() {
+    DistanceGuard guard(42);  // Preserve previously calibrated widths.
+    assert(guard.Reference() == 42 && guard.PresetDm() == 0);
+    int saved = 0;
+    auto save = [&](int width) {
+        saved = width;
+        return true;
+    };
+    assert(!guard.SetPreset(0, 99, save) && saved == 0);
+    assert(guard.SetPreset(100, 10, save) && saved == 33 && guard.TriggerWidth() == 36);
+    assert(guard.SetPreset(200, 15, save) && saved == 22 && guard.TriggerWidth() == 24);
+    assert(guard.SetPreset(300, 20, save) && saved == 16 && guard.TriggerWidth() == 18);
+    assert(guard.SetPreset(400, 25, save) && saved == 13 && guard.TriggerWidth() == 15);
+    assert(DistanceGuard(saved).PresetDm() == 25);
+    assert(!guard.SetPreset(500, 10, [](int) { return false; }));
+    assert(guard.PresetDm() == 25 && Tick(guard, 600, {}).state == State::SaveFailed);
+    guard.Calibrate(3000);
+    assert(guard.SetPreset(4000, 20, save) && !guard.Calibrating());
+    guard.Calibrate(4100);
+    guard.CancelCalibration();
+    assert(Tick(guard, 4500, Face(16)).state == State::Normal);
+    assert(guard.PresetDm() == 20 && saved == 16);
+    for (int t = 5000; t < 8000; t += 500)
+        Tick(guard, t, Face(25));
+    assert(Tick(guard, 8000, Face(25)).speak);
+    assert(guard.SetPreset(8100, 10, save));
+    assert(Tick(guard, 8200, Face(25)).state == State::Normal);
+    assert(guard.SetPreset(8300, 15, save));
+    for (int t = 8500; t <= 12500; t += 500) {
+        assert(!Tick(guard, t, Face(25)).speak);
+    }
 }
 
 static void TestCalibration() {
     DistanceGuard guard(999);
-    assert(Tick(guard, 0, Face(160)).state == State::Setup);
+    assert(Tick(guard, 0, Face(160)).state == State::Approaching);
     guard.Calibrate(0);
     assert(Tick(guard, 4999, Face(150)).state == State::Countdown);
     assert(Tick(guard, 5000, {2, 30}).state == State::OneFaceOnly);
@@ -123,6 +178,8 @@ static void TestSmallFaceJitter() {
 
 int main() {
     TestSelection();
+    TestNoCalibration();
+    TestPresets();
     TestCalibration();
     TestDistance();
     TestSmallFaceJitter();

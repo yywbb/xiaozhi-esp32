@@ -11,6 +11,7 @@
 #include "button.h"
 #include "config.h"
 #include "feedback.h"
+#include "phone_panel.h"
 
 namespace {
 constexpr char kTag[] = "TVGuard";
@@ -66,12 +67,16 @@ esp_err_t StartCamera() {
     return esp_camera_init(&config);
 }
 
-tv::Faces Detect(HumanFaceDetect& detector, camera_fb_t* frame, bool rotated) {
+void Flip(camera_fb_t* frame) {
     auto* pixels = reinterpret_cast<uint16_t*>(frame->buf);
+    std::reverse(pixels, pixels + 320 * 240);
+}
+
+tv::Faces Detect(HumanFaceDetect& detector, camera_fb_t* frame, bool rotated) {
     if (rotated) {
-        std::reverse(pixels, pixels + 320 * 240);
+        Flip(frame);
     }
-    dl::image::img_t image = {pixels, 320, 240, dl::image::DL_IMAGE_PIX_TYPE_RGB565BE};
+    dl::image::img_t image = {frame->buf, 320, 240, dl::image::DL_IMAGE_PIX_TYPE_RGB565BE};
     tv::Faces faces;
     for (const auto& hit : detector.run(image)) {
         if (hit.box.size() >= 4) {
@@ -106,7 +111,7 @@ public:
     void Run() {
         screen_.Initialize();
         speaker_.Initialize();
-        button_.OnLongPress([this] { calibrate_ = true; });
+        button_.OnLongPress([this] { toggle_panel_ = true; });
         button_.OnClick([this] { speaker_.Play(); });
         if (StartCamera() != ESP_OK) {
             screen_.Show({tv::State::CameraError});
@@ -115,7 +120,7 @@ public:
             esp_restart();
         }
 
-        int saved = LoadReference();
+        const int saved = LoadReference();
         tv::DistanceGuard guard(std::abs(saved));
         bool rotated = saved < 0;
         HumanFaceDetect detector(HumanFaceDetect::ESPDET_PICO_416_416_FACE, false);
@@ -123,7 +128,29 @@ public:
         unsigned misses = 0;
         unsigned errors = 0;
         int64_t last_report = 0;
+        int64_t panel_error_until = 0;
+        auto save = [&](int width) { return SaveReference(rotated ? -width : width); };
+        using Action = tv::PhonePanel::Action;
         while (true) {
+            const auto action = panel_.TakeAction();
+            const bool toggle = toggle_panel_.exchange(false);
+            const int64_t start = esp_timer_get_time() / 1000;
+            if (panel_.Active() && (toggle || panel_.Expired() || action == Action::Close)) {
+                guard.CancelCalibration();
+                panel_.Close();
+            } else if (toggle) {
+                panel_error_until = panel_.Open() ? 0 : start + 3500;
+            } else if (action == Action::Calibrate) {
+                guard.Calibrate(start);
+            } else if (action == Action::Play) {
+                speaker_.Play();
+            } else if (action == Action::Rotate) {
+                guard.CancelCalibration();
+                rotated = !rotated;
+                misses = 0;
+            } else if (action != Action::None) {
+                guard.SetPreset(start, static_cast<int>(action), save);
+            }
             auto* frame = esp_camera_fb_get();
             if (!frame || frame->format != PIXFORMAT_RGB565 || frame->width != 320 ||
                 frame->height != 240 || frame->len < 320 * 240 * 2) {
@@ -139,32 +166,29 @@ public:
                 continue;
             }
             errors = 0;
-            if (calibrate_.exchange(false)) {
-                guard.Calibrate(esp_timer_get_time() / 1000);
-                misses = 0;
-            }
             auto faces = Detect(detector, frame, rotated);
-            esp_camera_fb_return(frame);
-            const int64_t now = esp_timer_get_time() / 1000;
-            auto result = guard.Update(now, faces, [&](int width) {
-                int candidate = rotated ? -width : width;
-                if (!SaveReference(candidate)) {
-                    return false;
+            // Probe an inverted module without flipping the preview back and
+            // forth while the room is empty. Only switch when a face is found.
+            if (faces.count) {
+                misses = 0;
+            } else if (++misses >= 4) {
+                misses = 0;
+                faces = Detect(detector, frame, true);
+                if (faces.count) {
+                    rotated = !rotated;
+                } else {
+                    Flip(frame);
                 }
-                saved = candidate;
-                return true;
-            });
-            // Try the other mounting direction only while calibrating. Never change
-            // a working orientation during normal monitoring or failed calibration.
-            if (!guard.Calibrating()) {
-                rotated = saved < 0;
-            } else if (faces.count) {
-                misses = 0;
-            } else if (++misses >= 3) {
-                rotated = !rotated;
-                misses = 0;
             }
-            screen_.Show(result);
+            const int64_t now = esp_timer_get_time() / 1000;
+            auto result = guard.Update(now, faces, save);
+            panel_.Publish(frame, faces, guard, result);
+            esp_camera_fb_return(frame);
+            if (now < panel_error_until) {
+                screen_.Show({tv::State::WifiError});
+            } else {
+                panel_.Show(screen_, result);
+            }
             if (result.speak) {
                 speaker_.Play();
             }
@@ -172,8 +196,9 @@ public:
                 ConfirmBoot();
             }
             if (now - last_report >= 10000 || frames == 1) {
-                ESP_LOGI(kTag, "frames=%u calibrated=%d free=%u stack=%u", frames,
-                         guard.Reference() > 0, (unsigned)esp_get_free_heap_size(),
+                ESP_LOGI(kTag, "frames=%u preset_dm=%d trigger=%d panel=%d free=%u stack=%u",
+                         frames, guard.PresetDm(), guard.TriggerWidth(), panel_.Active(),
+                         (unsigned)esp_get_free_heap_size(),
                          (unsigned)uxTaskGetStackHighWaterMark(nullptr));
                 last_report = now;
             }
@@ -185,7 +210,8 @@ private:
     Button button_{BOOT_BUTTON_GPIO, false, 2000};
     tv::Screen screen_;
     tv::Speaker speaker_;
-    std::atomic<bool> calibrate_{false};
+    tv::PhonePanel panel_;
+    std::atomic<bool> toggle_panel_{false};
 };
 
 DECLARE_BOARD(TvBoard);

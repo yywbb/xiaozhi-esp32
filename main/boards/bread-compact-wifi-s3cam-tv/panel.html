@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f6fafb">
+<title>电视距离提醒</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--ink:#102c3b;--muted:#516875;--ocean:#006759;--mint:#65e8bf;--signal:#91cdf6}
+body{margin:0;background:#f6fafb;color:var(--ink);font:15px/1.5 "PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+main{width:min(100%,490px);margin:auto;padding:calc(15px + env(safe-area-inset-top)) 18px calc(12px + env(safe-area-inset-bottom))}
+header,.line,.actions,.status,footer{display:flex;align-items:center;justify-content:space-between;gap:10px}
+h1,h2,p{margin:0}
+h1{display:flex;align-items:center;gap:9px;font-size:20px;letter-spacing:.02em}
+h2{font-size:17px}
+svg{fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;width:20px;height:20px;flex:none}
+h1 svg{width:34px;height:34px}
+#time{display:flex;gap:5px;align-items:center;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+#time svg{width:16px}
+button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:46px;border:0;border-radius:13px;background:none;font:inherit;font-weight:600;color:inherit;white-space:nowrap;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:3px solid #338ef6;outline-offset:2px}
+button:active:enabled{transform:translateY(1px)}
+button:disabled{opacity:.48;cursor:default}
+.viewer{background:#0c1c2a;color:white;border-radius:21px;overflow:hidden;margin:16px 0 21px}
+.picture{position:relative}
+canvas{display:block;width:100%;height:auto;background:#142f40}
+#empty{position:absolute;inset:0;display:grid;align-content:center;justify-items:center;gap:12px;text-align:center;padding:0 28px;color:#d3e5ec}
+#empty[hidden]{display:none}
+#empty svg{width:56px;height:56px;stroke-width:1.2;color:var(--signal)}
+#rotate{position:absolute;right:10px;top:10px;color:white;background:#0a1b2ec9;width:44px;min-height:44px;border-radius:50%}
+.status{padding:13px 16px;position:relative}
+.status strong{display:flex;gap:9px;align-items:center;color:var(--signal);font-size:16px}
+.status strong::before{content:"";display:block;width:9px;height:9px;border-radius:50%;background:currentColor}
+#bar{position:absolute;top:0;left:0;height:3px;background:var(--signal)}
+#count{font-size:13px;color:#c3d7e0}
+#choice{font-size:14px;color:var(--ocean);font-weight:600}
+.presets{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;padding:4px;margin:11px 0 9px;border-radius:16px;background:#e5eef1}
+.presets button{font-size:16px;padding:0 3px}
+.presets [aria-pressed=true]{color:white;background:var(--ocean)}
+#hint{min-height:22px;color:var(--muted);font-size:14px}
+.actions{margin:18px 0 12px}
+.actions button{min-height:50px;padding:0 12px}
+#calibrate{flex:1;background:#c8f3e6;color:#065c50}
+#play{flex:.58;border:1px solid #bfd0d7}
+details{border-top:1px solid #d9e4e7;padding:11px 0;color:var(--muted);font-size:13px}
+summary{cursor:pointer;min-height:26px;padding-top:4px}
+details p{padding:7px 0}
+footer{font-size:13px;color:var(--muted)}
+footer button{font-size:14px;color:#8b3429;padding:0 4px}
+@media(max-width:355px){main{padding-left:12px;padding-right:12px}.actions{gap:6px}.actions button{padding:0 6px;font-size:14px}h1{font-size:18px}.status{padding:11px}.status strong{font-size:15px}}
+</style>
+<main>
+<header>
+  <h1><svg viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="11" stroke="none" fill="#102c3b"/><rect x="5" y="8" width="24" height="18" rx="6" stroke="none" fill="#65e8bf"/><path d="M11 16q2-4 4 0m4 0q2-4 4 0m-9 4q3 4 6 0" stroke-width="1.6"/></svg>电视距离提醒</h1>
+  <span id="time"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M10 2h4"/></svg><span id="clock">连接中</span></span>
+</header>
+<section class="viewer" aria-label="摄像头画面和检测状态">
+  <div class="picture">
+    <canvas width="320" height="240" aria-label="相机实时预览，框出画面中最大的人脸"></canvas>
+    <div id="empty"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 11V5h6m12 0h6v6m0 10v6h-6m-12 0H4v-6M12 13v2m8-2v2m-8 4q4 4 8 0"/></svg><span id="notice">正在连接相机…</span></div>
+    <button id="rotate" aria-label="旋转画面 180 度" data-action="rotate" disabled><svg viewBox="0 0 24 24"><path d="M3 10a9 9 0 0 1 15-5l2 2M20 2v5h-5M21 14a9 9 0 0 1-15 5l-2-2M4 22v-5h5"/></svg></button>
+  </div>
+  <div class="status"><div id="bar"></div><strong id="status" aria-live="polite">等待画面</strong><span id="count"></span></div>
+</section>
+<div class="line"><h2>提醒距离</h2><span id="choice" aria-live="polite"></span></div>
+<div class="presets" role="group" aria-label="选择大致距离">
+  <button data-action="10" disabled>1 米</button><button data-action="15" disabled>1.5 米</button>
+  <button data-action="20" disabled>2 米</button><button data-action="25" disabled>2.5 米</button>
+</div>
+<p id="hint" aria-live="polite">选得越远，提醒越早。设置自动保存。</p>
+<div class="actions">
+  <button id="calibrate" data-action="calibrate" disabled><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/><circle cx="12" cy="12" r="1"/></svg>按当前位置标定</button>
+  <button id="play" data-action="play" disabled><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4zM16 9q3 3 0 6m3-9q6 6 0 12"/></svg>试听提醒</button>
+</div>
+<details>
+  <summary id="metrics">查看判断方式</summary>
+  <p>按最大的正脸估算远近，不区分大人和小孩。人脸大小、镜头角度会影响结果，档位是约数。持续过近约 3 秒会播报，两次语音至少间隔 25 秒。</p>
+  <p>免标定即可用。想微调时，让一个人坐在允许的最近位置，正对镜头，点“按当前位置标定”后保持不动。重新选档就能取消自定义距离。</p>
+</details>
+<footer><span>仅手机直连 · 不保存画面</span><button id="close" data-action="close">关闭热点</button></footer>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d');
+const buttons = Array.from(document.querySelectorAll('[data-action]'));
+const presets = Array.from(document.querySelectorAll('.presets button'));
+const labels = {waiting:'等待正脸',ok:'距离合适',near:'有点近啦',alert:'请往后坐',
+  countdown:'准备标定',measuring:'请正对镜头',single:'请单人标定',hold:'请保持不动',
+  saved:'标定成功',retry:'标定未完成',failed:'未能保存'};
+let current=null, pending='', posting=false, deadline=0, ended=false, lastFrame=0;
+let timer, reading, generation=0, toastUntil=0, pendingUntil=0;
+function toast(text) {
+  $('hint').textContent=text;
+  toastUntil=Date.now()+2300;
+}
+function refreshControls() {
+  const busy=posting || !!pending;
+  const sampling=current && ['countdown','measuring','single','hold'].includes(current.state);
+  for(const b of buttons) {
+    b.disabled=ended || (b.id==='close' ? posting : !current || busy);
+  }
+  if(!current) return;
+  const [x,y,w,h]=current.box;
+  const canSample=current.count===1 && w>=12 && w<=200 && x>1 && y>1 && x+w<318 && y+h<238;
+  $('calibrate').disabled=busy || sampling || !canSample;
+  $('rotate').disabled=busy || sampling;
+  if(Date.now()<toastUntil) return;
+  let hint='选得越远，提醒越早。设置自动保存。';
+  if(!current.count) hint='请正对镜头。看到完整人脸后也可以手动标定。';
+  else if(current.count>1) hint='按画面中最大的脸提醒。标定时只留一人。';
+  else if(!canSample) hint='请让整张脸出现在画面里。';
+  if(sampling) hint='请单人正对镜头，保持不动直到标定成功。';
+  if(current.state==='saved') hint='已保存当前位置，重新选档可替换。';
+  if(['failed','retry'].includes(current.state)) hint='已保留原设置，请重试。';
+  $('hint').textContent=hint;
+}
+function display(s, image) {
+  current=s; lastFrame=Date.now();
+  deadline=Math.min(deadline || Infinity, lastFrame+s.seconds*1000);
+  $('empty').hidden=true;
+  const hot=s.state==='alert' || s.state==='failed';
+  const color=hot?'#ff997a':s.state==='near'?'#ffd073':['ok','saved'].includes(s.state)?'#65e8bf':'#91cdf6';
+  document.documentElement.style.setProperty('--signal',color);
+  ctx.drawImage(image,0,0,320,240);
+  const [x,y,w,h]=s.box;
+  if(s.count) {
+    const a=Math.min(10,w/3,h/3);
+    ctx.lineWidth=2; ctx.strokeStyle=color;
+    ctx.shadowColor='#000'; ctx.shadowBlur=2;
+    for(const dx of [-1,1]) for(const dy of [-1,1]) {
+      const u=x+(dx<0?w:0), v=y+(dy<0?h:0);
+      ctx.beginPath(); ctx.moveTo(u+a*dx,v); ctx.lineTo(u,v); ctx.lineTo(u,v+a*dy); ctx.stroke();
+    }
+    ctx.shadowBlur=0;
+  }
+  $('status').textContent=labels[s.state]+(s.state==='countdown'?' '+Math.ceil((100-s.progress)/20)+' 秒':'');
+  $('bar').style.width=s.progress+'%';
+  $('count').textContent=s.count?'检测到 '+s.count+' 人':'未检测到人脸';
+  $('metrics').textContent='最大脸宽 '+w+' px · 提醒阈值 '+s.trigger+' px';
+  for(const b of presets) b.setAttribute('aria-pressed', Number(b.dataset.action)===s.dm);
+  $('choice').textContent=s.dm?'约 '+s.dm/10+' 米':'自定义距离';
+  if(pending) {
+    if(s.state==='failed') { pending=''; toast('未能保存，仍使用之前的设置。'); }
+    else if(Number(pending)===s.dm) { pending=''; toast('已保存，重启后仍然有效。'); }
+    else if(pending==='calibrate' && s.state==='countdown') pending='';
+    else if(Date.now()>pendingUntil) {pending=''; toast('未确认设置，请重新操作。');}
+  }
+  refreshControls();
+  tick();
+}
+function erase(text) {
+  ctx.clearRect(0,0,320,240);
+  current=null; lastFrame=0;
+  $('empty').hidden=false; $('notice').textContent=text;
+  $('status').textContent=ended?'调试已结束':'等待画面';
+  $('bar').style.width='0%'; $('count').textContent='';
+  $('metrics').textContent='查看判断方式';
+  document.documentElement.style.setProperty('--signal','#91cdf6');
+  refreshControls();
+}
+function stopReading() {
+  generation++;
+  clearTimeout(timer);
+  if(reading) reading.abort();
+}
+function finish(text) {
+  ended=true; pending='';
+  stopReading(); erase(text);
+  $('clock').textContent='已结束';
+  $('hint').textContent='需要再次调试时，长按设备 BOOT 键 2 秒。';
+}
+function tick() {
+  if(ended) return;
+  if(deadline) {
+    const n=Math.ceil((deadline-Date.now())/1000);
+    if(n<=0) return finish('热点已到时，设备会继续离线提醒。');
+    $('clock').textContent='热点 '+Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
+  }
+  if(lastFrame && Date.now()-lastFrame>3500) erase('画面已中断，正在重新连接…');
+}
+async function request(action, ctrl) {
+  const get=action==='frame';
+  const timeout=setTimeout(()=>ctrl.abort(),4000);
+  try {
+    const response=await fetch(get?'/api/frame':'/api/action',{
+      method:get?'GET':'POST', headers:{'X-TV-Guard':action}, cache:'no-store',signal:ctrl.signal
+    });
+    if(get && response.status===200) return {response, blob:await response.blob()};
+    return get ? {response} : response;
+  } finally { clearTimeout(timeout); }
+}
+async function poll() {
+  if(ended || document.hidden) return;
+  const round=generation;
+  let pause=100;
+  reading=new AbortController();
+  try {
+    const {response,blob}=await request('frame',reading);
+    if(round!==generation) return;
+    if(response.status===410 || response.status===403) return finish('请重新连接设备热点。');
+    if(response.status===204) return;
+    if(!response.ok) throw Error();
+    const state=JSON.parse(response.headers.get('X-TV-State'));
+    const url=URL.createObjectURL(blob);
+    try {
+      const image=new Image();
+      image.src=url;
+      await image.decode();
+      if(round===generation && !document.hidden) display(state,image);
+    } finally { URL.revokeObjectURL(url); }
+  } catch(e) {
+    if(round===generation) erase('请连接屏幕上的热点，选择保持连接。');
+    pause=1100;
+  } finally {
+    if(round===generation && !ended && !document.hidden) timer=setTimeout(poll,pause);
+  }
+}
+async function act(action) {
+  if(posting || ended) return;
+  posting=true; refreshControls();
+  try {
+    const response=await request(action,new AbortController());
+    if(ended) return;
+    if(!response.ok) throw Error();
+    if(action==='close') return finish('已请求关闭热点，设备会继续离线提醒。');
+    if(action==='play') toast('已请求播放提示音。');
+    else if(action==='rotate') toast('已请求旋转画面，检测到正脸后自动校正。');
+    else {
+      pending=action; pendingUntil=Date.now()+4500;
+      toast(action==='calibrate'?'准备标定，请保持不动。':'正在保存…');
+    }
+  } catch(e) { toast('未确认操作，请检查热点连接。'); }
+  finally { posting=false; refreshControls(); }
+}
+for(const button of buttons) button.onclick=()=>act(button.dataset.action);
+function pause() {
+  stopReading();
+  if(!ended) erase('已暂停预览');
+}
+function resume() {
+  stopReading(); tick();
+  if(!ended) poll();
+}
+document.addEventListener('visibilitychange',()=>document.hidden?pause():resume());
+window.addEventListener('pagehide',pause);
+window.addEventListener('pageshow',resume);
+setInterval(tick,500);
+</script>
+</html>

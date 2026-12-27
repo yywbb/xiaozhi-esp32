@@ -6,10 +6,22 @@
 
 namespace tv {
 
+// Nominal presets for a QVGA preview. The lens and the viewer's face width vary,
+// so these are starting points, never distance measurements.
+struct Preset {
+    int decimeters;
+    int reference;
+};
+inline constexpr std::array<Preset, 4> kPresets{{{10, 33}, {15, 22}, {20, 16}, {25, 13}}};
+inline constexpr int kDefaultReference = kPresets[2].reference;
+
 struct Faces {
     int count = 0;
     int width = 0;
     bool cropped = false;
+    int x = 0;
+    int y = 0;
+    int height = 0;
 
     void Add(int left, int top, int right, int bottom, float score) {
         if (!(score >= 0.55f) || left < 0 || top < 0 || right > 320 || bottom > 240 ||
@@ -17,13 +29,17 @@ struct Faces {
             return;
         }
         ++count;
-        width = std::max(width, right - left);
+        if (right - left > width) {
+            width = right - left;
+            x = left;
+            y = top;
+            height = bottom - top;
+        }
         cropped |= left <= 1 || top <= 1 || right >= 318 || bottom >= 238;
     }
 };
 
 enum class State {
-    Setup,
     Countdown,
     Measuring,
     OneFaceOnly,
@@ -35,7 +51,10 @@ enum class State {
     Normal,
     Approaching,
     TooClose,
-    CameraError
+    CameraError,
+    PairWifi,
+    OpenPage,
+    WifiError
 };
 
 struct Feedback {
@@ -46,16 +65,55 @@ struct Feedback {
 
 class DistanceGuard {
 public:
-    explicit DistanceGuard(int reference) : reference_(Valid(reference) ? reference : 0) {}
+    explicit DistanceGuard(int reference)
+        : reference_(Valid(reference) ? reference : kDefaultReference) {}
 
     int Reference() const { return reference_; }
     bool Calibrating() const { return start_ >= 0; }
+    int TriggerWidth() const {
+        // One pixel of jitter can exceed 8% for a small face.
+        return std::max(reference_ + 2, (reference_ * 108 + 99) / 100);
+    }
+
+    int PresetDm() const {
+        for (const auto& preset : kPresets) {
+            if (preset.reference == reference_) {
+                return preset.decimeters;
+            }
+        }
+        return 0;
+    }
+
+    template <class Save>
+    bool SetPreset(int64_t now, int decimeters, Save save) {
+        for (const auto& preset : kPresets) {
+            if (preset.decimeters == decimeters) {
+                if (preset.reference != reference_ && !save(preset.reference)) {
+                    Message(now, State::SaveFailed);
+                    return false;
+                }
+                reference_ = preset.reference;
+                start_ = -1;
+                message_until_ = 0;
+                ResetAlert();
+                return true;
+            }
+        }
+        return false;
+    }
 
     void Calibrate(int64_t now) {
         ResetAlert();
         start_ = now;
         samples_ = 0;
         message_until_ = 0;
+    }
+
+    void CancelCalibration() {
+        if (Calibrating()) {
+            start_ = -1;
+            ResetAlert();
+        }
     }
 
     // All timestamps are monotonic milliseconds. Persist only a stable single-face median.
@@ -101,9 +159,6 @@ public:
         if (now < message_until_) {
             return {message_};
         }
-        if (!reference_) {
-            return {State::Setup};
-        }
         if (faces.count == 0) {
             if (now - last_seen_ > kMaxGap) {
                 ResetAlert();
@@ -114,8 +169,7 @@ public:
             ResetAlert();
         }
         last_seen_ = now;
-        // At QVGA a single pixel of detector jitter can exceed 8% for a small face.
-        if (faces.width > reference_ + 1 && faces.width * 100 >= reference_ * 108) {
+        if (faces.width >= TriggerWidth()) {
             far_since_ = -1;
             if (near_since_ < 0) {
                 near_since_ = now;
@@ -170,7 +224,7 @@ private:
     int64_t sampled_at_ = 0;
     std::array<int, 7> widths_{};
     size_t samples_ = 0;
-    State message_ = State::Setup;
+    State message_ = State::NoFace;
     int64_t message_until_ = 0;
     int64_t last_frame_ = 0;
     int64_t last_seen_ = 0;

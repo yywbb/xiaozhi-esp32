@@ -1084,10 +1084,12 @@ if(CONFIG_BOARD_TYPE_ESP32_P4_FUNCTION_EV_BOARD)
     )
 endif()
 if(CONFIG_BOARD_TYPE_BREAD_COMPACT_WIFI_S3CAM_TV)
-    # Standalone entry point. Keep the assistant, network, microphone and motor code out.
+    # Standalone entry point. No assistant, home Wi-Fi provisioning, microphone or motors.
     set(SOURCES ${BOARD_SOURCES} "boards/common/board.cc" "boards/common/button.cc"
                 "display/display.cc" "settings.cc" "system_info.cc")
-    set(LANG_SOUNDS "boards/${BOARD_DIR}/reminder.pcm" "boards/${BOARD_DIR}/states.lcd")
+    list(APPEND MAIN_PRIV_REQUIRES_EXTRA esp_wifi esp_http_server bootloader_support)
+    set(LANG_SOUNDS "boards/${BOARD_DIR}/reminder.pcm" "boards/${BOARD_DIR}/states.lcd"
+                    "boards/${BOARD_DIR}/panel.html")
     set(COMMON_SOUNDS "")
 endif()
 idf_component_register(SRCS ${SOURCES}

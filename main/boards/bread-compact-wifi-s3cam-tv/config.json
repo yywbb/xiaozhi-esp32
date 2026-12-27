@@ -8,6 +8,7 @@
                 "CONFIG_LCD_ST7789_240X240=y",
                 "CONFIG_FLASH_NONE_ASSETS=y",
                 "CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384",
+                "CONFIG_LV_USE_QRCODE=y",
                 "CONFIG_ESP32S3_DATA_CACHE_64KB=y",
                 "CONFIG_COMPILER_OPTIMIZATION_PERF=y",
                 "CONFIG_FLASH_HUMAN_FACE_DETECT_MSRMNP_S8_V1=n",

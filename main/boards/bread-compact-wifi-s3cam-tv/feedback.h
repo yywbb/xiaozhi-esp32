@@ -13,14 +13,17 @@ namespace tv {
 class Screen {
 public:
     void Initialize();
-    void Show(Feedback feedback);
+    void Show(Feedback feedback, bool online = false);
+    void ConnectPhone(const char* ssid, const char* password);
 
 private:
+    void Draw(Feedback feedback, bool online, const char* ssid, const char* password);
     esp_lcd_panel_handle_t panel_ = nullptr;
     SemaphoreHandle_t transferred_ = nullptr;
     uint16_t* strip_ = nullptr;
     int previous_ = -1;
     int progress_ = -1;
+    bool online_ = false;
 };
 
 class Speaker {
