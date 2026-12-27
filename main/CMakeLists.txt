@@ -795,6 +795,8 @@ elseif(CONFIG_BOARD_TYPE_BREAD_COMPACT_WIFI_S3CAM_DOG)
     set(BUILTIN_TEXT_FONT font_noto_sans_basic_16_4)
     set(BUILTIN_ICON_FONT font_material_symbols_16_4)
     set(DEFAULT_EMOJI_COLLECTION noto-color-emoji_64)
+elseif(CONFIG_BOARD_TYPE_BREAD_COMPACT_WIFI_S3CAM_TV)
+    set(BOARD_DIR "bread-compact-wifi-s3cam-tv")
 elseif(CONFIG_BOARD_TYPE_JIUCHUAN)
     set(BOARD_DIR "jiuchuan-s3")
     set(BUILTIN_TEXT_FONT font_noto_sans_basic_20_4)
@@ -1080,6 +1082,13 @@ if(CONFIG_BOARD_TYPE_ESP32_P4_FUNCTION_EV_BOARD)
         esp_driver_sdmmc
         sdmmc
     )
+endif()
+if(CONFIG_BOARD_TYPE_BREAD_COMPACT_WIFI_S3CAM_TV)
+    # Standalone entry point. Keep the assistant, network, microphone and motor code out.
+    set(SOURCES ${BOARD_SOURCES} "boards/common/board.cc" "boards/common/button.cc"
+                "display/display.cc" "settings.cc" "system_info.cc")
+    set(LANG_SOUNDS "boards/${BOARD_DIR}/reminder.pcm" "boards/${BOARD_DIR}/states.lcd")
+    set(COMMON_SOUNDS "")
 endif()
 idf_component_register(SRCS ${SOURCES}
                     EMBED_FILES ${LANG_SOUNDS} ${COMMON_SOUNDS}

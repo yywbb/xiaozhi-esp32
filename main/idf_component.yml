@@ -43,6 +43,10 @@ dependencies:
     version: ^2.1.7
     rules:
     - if: target in [esp32s3]
+  espressif/human_face_detect:
+    version: "==0.5.3"
+    rules:
+    - if: "target == esp32s3 && $CONFIG{BOARD_TYPE_BREAD_COMPACT_WIFI_S3CAM_TV} == True"
   espressif/esp_video:
     version: ==2.4.1
     rules:
